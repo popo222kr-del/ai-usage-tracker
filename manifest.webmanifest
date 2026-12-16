@@ -1,0 +1,16 @@
+{
+  "name": "AI 사용량 트래커",
+  "short_name": "AI 사용량",
+  "description": "Claude · ChatGPT 구독 한도 사용량과 리셋 시간을 한눈에",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14161a",
+  "theme_color": "#14161a",
+  "lang": "ko",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

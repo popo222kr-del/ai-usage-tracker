@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AI 사용량 트래커</title>
+  <meta name="theme-color" content="#14161a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AI 사용량">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>AI 사용량</h1>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="dash" aria-selected="true">대시보드</button>
+      <button role="tab" data-tab="history" aria-selected="false">기록</button>
+      <button role="tab" data-tab="settings" aria-selected="false">설정</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="tab-dash" class="tab">
+      <div class="quick-links">
+        <a href="https://claude.ai/settings/usage" target="_blank" rel="noopener" class="chip claude">Claude 사용량 페이지 ↗</a>
+        <a href="https://chatgpt.com/" target="_blank" rel="noopener" class="chip chatgpt">ChatGPT 열기 ↗</a>
+      </div>
+      <div id="cards" class="cards"></div>
+      <button class="add-btn" data-action="add-tracker">＋ 항목 추가</button>
+    </section>
+
+    <section id="tab-history" class="tab" hidden>
+      <h2>최근 7일</h2>
+      <div id="week-chart" class="week-chart"></div>
+      <h2>활동 기록</h2>
+      <div id="log"></div>
+    </section>
+
+    <section id="tab-settings" class="tab" hidden>
+      <h2>추적 항목</h2>
+      <p class="hint">한도 값은 예시입니다. 쓰고 있는 플랜에 맞게 고치세요.</p>
+      <div id="tracker-list"></div>
+      <button class="add-btn" data-action="add-tracker">＋ 항목 추가</button>
+
+      <h2>기기 간 옮기기 / 백업</h2>
+      <p class="hint">데이터는 이 기기의 브라우저에만 저장됩니다. 다른 기기로 옮기려면 내보낸 뒤 그 기기에서 가져오세요.</p>
+      <div class="row-btns">
+        <button data-action="export-file">파일로 내보내기</button>
+        <button data-action="import-file">파일 가져오기</button>
+        <button data-action="copy-code">복사하기 (텍스트)</button>
+        <button data-action="paste-code">붙여넣기 (텍스트)</button>
+      </div>
+      <input type="file" id="import-input" accept="application/json,.json" hidden>
+
+      <h2>초기화</h2>
+      <div class="row-btns">
+        <button class="danger" data-action="clear-log">기록만 지우기</button>
+        <button class="danger" data-action="reset-all">전체 초기화</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 퍼센트 업데이트 -->
+  <dialog id="dlg-percent">
+    <form method="dialog">
+      <h3 id="pct-title">사용량 업데이트</h3>
+      <p class="hint">사용량 페이지에 보이는 값을 그대로 입력하세요.</p>
+      <label>사용률 (%)
+        <div class="pct-row">
+          <input type="range" id="pct-range" min="0" max="100" step="1">
+          <input type="number" id="pct-num" min="0" max="100" step="1" inputmode="numeric">
+        </div>
+      </label>
+      <fieldset>
+        <legend>리셋까지 남은 시간</legend>
+        <div class="hm-row">
+          <label><input type="number" id="pct-d" min="0" max="7" inputmode="numeric"> 일</label>
+          <label><input type="number" id="pct-h" min="0" max="23" inputmode="numeric"> 시간</label>
+          <label><input type="number" id="pct-m" min="0" max="59" inputmode="numeric"> 분</label>
+        </div>
+        <p class="hint" id="pct-reset-preview"></p>
+      </fieldset>
+      <menu>
+        <button value="cancel" formnovalidate>취소</button>
+        <button value="ok" class="primary">저장</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- 항목 편집 -->
+  <dialog id="dlg-tracker">
+    <form method="dialog" id="tracker-form">
+      <h3 id="trk-title">항목 편집</h3>
+      <label>서비스
+        <select name="service">
+          <option value="claude">Claude</option>
+          <option value="chatgpt">ChatGPT</option>
+          <option value="other">기타</option>
+        </select>
+      </label>
+      <label>이름 <input name="name" required maxlength="40" placeholder="예: 주간 한도"></label>
+      <label>기록 방식
+        <select name="mode">
+          <option value="percent">퍼센트 (사용량 화면 값 입력)</option>
+          <option value="count">횟수 (+1 버튼으로 셈)</option>
+        </select>
+      </label>
+      <label class="only-count">한도 (횟수) <input name="limit" type="number" min="1" inputmode="numeric"></label>
+      <label>리셋 방식
+        <select name="window">
+          <option value="rolling">일정 시간마다 (세션/롤링)</option>
+          <option value="weekly">매주 정해진 시각</option>
+          <option value="none">수동 리셋</option>
+        </select>
+      </label>
+      <label class="only-rolling">시간 (시간 단위) <input name="hours" type="number" min="1" max="168" inputmode="numeric"></label>
+      <div class="only-weekly hm-row">
+        <label>요일
+          <select name="day">
+            <option value="0">일</option><option value="1">월</option><option value="2">화</option>
+            <option value="3">수</option><option value="4">목</option><option value="5">금</option><option value="6">토</option>
+          </select>
+        </label>
+        <label>시각 <input name="hour" type="number" min="0" max="23" inputmode="numeric"></label>
+      </div>
+      <menu>
+        <button value="delete" class="danger" id="trk-delete" formnovalidate>삭제</button>
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>취소</button>
+        <button value="ok" class="primary">저장</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
