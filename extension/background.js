@@ -28,12 +28,13 @@ chrome.runtime.onInstalled.addListener(details => {
 async function reinjectTabs() {
   const targets = [
     { url: 'https://claude.ai/*', files: ['lib.js', 'content-claude.js'] },
+    { url: 'https://claude.ai/*', files: ['claude-main.js'], world: 'MAIN' },
     { url: 'https://chatgpt.com/*', files: ['lib.js', 'content-chatgpt.js'] },
   ];
   for (const t of targets) {
     const tabs = await chrome.tabs.query({ url: t.url }).catch(() => []);
     for (const tab of tabs) {
-      chrome.scripting.executeScript({ target: { tabId: tab.id }, files: t.files }).catch(() => {});
+      chrome.scripting.executeScript({ target: { tabId: tab.id }, files: t.files, world: t.world || 'ISOLATED' }).catch(() => {});
     }
   }
 }
@@ -73,7 +74,7 @@ async function refreshClaude() {
 
 function saveClaude(limits, orgId) {
   return serial(async () => {
-    await set({ claude: { limits, orgId, fetchedAt: Date.now(), error: null } });
+    await set({ claude: { limits, orgId, fetchedAt: Date.now(), error: null, tabError: null } });
     await markDirty();
   });
 }
@@ -195,6 +196,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type === 'claude-usage' && Array.isArray(msg.limits)) {
       await saveClaude(msg.limits, msg.orgId || null);
       schedulePush();
+      reply({ ok: true });
+    } else if (msg.type === 'claude-tab-error') {
+      await serial(async () => {
+        const { claude = {} } = await get('claude');
+        await set({ claude: { ...claude, tabError: msg.error, tabErrorAt: Date.now() } });
+      });
       reply({ ok: true });
     } else if (msg.type === 'chatgpt-tab') {
       // 백그라운드에서 읽기가 막혔을 때만 chatgpt.com 탭이 대신 읽음

@@ -26,10 +26,16 @@ async function render() {
         ${l.resetsAt && !expired ? `<div class="muted" style="margin:-4px 0 6px">리셋까지 ${left(l.resetsAt)}</div>` : ''}`;
     }
   } else {
-    h += '<div class="muted">아직 데이터가 없어요. claude.ai에 로그인한 뒤 탭을 한 번 열어 주세요.</div>';
+    h += `<div class="muted">아직 데이터가 없어요. 아래 버튼으로 Claude 사용량 페이지를 한 번 열어 주세요.</div>
+      <div class="btns"><button id="openClaudeUsage" class="primary">Claude 사용량 페이지 열기</button></div>`;
   }
-  if (claude.error) h += `<div class="muted bad">최근 오류: ${esc(claude.error)} — claude.ai 탭을 열거나 새로고침(F5)하면 갱신돼요</div>`;
+  if (!claude.limits || !claude.limits.length) {
+    if (claude.error) h += `<div class="muted bad">직접 읽기: ${esc(claude.error)}</div>`;
+    if (claude.tabError) h += `<div class="muted bad">${esc(claude.tabError)}</div>`;
+  }
   $('#claude').innerHTML = h;
+  const ob = $('#openClaudeUsage');
+  if (ob) ob.onclick = () => chrome.tabs.create({ url: 'https://claude.ai/settings/usage' });
 
   const now = Date.now();
   const last3h = events.filter(e => e[0] > now - 3 * 3600e3);
