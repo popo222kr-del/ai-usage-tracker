@@ -13,7 +13,8 @@ const left = t => {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function render() {
-  const { claude = {}, events = [], sync = {}, settings = {} } = await chrome.storage.local.get(['claude', 'events', 'sync', 'settings']);
+  const { claude = {}, chatgpt = {}, sync = {}, settings = {} } = await chrome.storage.local.get(['claude', 'chatgpt', 'sync', 'settings']);
+  const events = AIUT.flattenConvs(chatgpt.convs);
 
   let h = '<div class="row"><span class="svc-claude">Claude</span><span class="muted">' + ago(claude.fetchedAt) + ' 갱신</span></div>';
   if (claude.limits && claude.limits.length) {
@@ -36,9 +37,24 @@ async function render() {
   const todayEv = events.filter(e => e[0] >= today.getTime());
   const byModel = {};
   for (const e of todayEv) byModel[e[1]] = (byModel[e[1]] || 0) + 1;
-  let g = `<div class="row"><span class="svc-chatgpt">ChatGPT</span><span class="muted">자동 카운트</span></div>
-    <div class="row"><span>최근 3시간</span><b>${last3h.length}회</b></div>
-    <div class="row"><span>오늘</span><b>${todayEv.length}회</b></div>`;
+  const week = events.filter(e => e[0] > now - 7 * 86400e3);
+  let g = `<div class="row"><span class="svc-chatgpt">ChatGPT</span><span class="muted">대화 기록 기준 · ${ago(chatgpt.fetchedAt)} 갱신</span></div>`;
+  if (!chatgpt.fetchedAt) {
+    g += '<div class="muted">아직 데이터가 없어요. chatgpt.com에 로그인한 뒤 탭을 한 번 열어 주세요.</div>';
+  } else {
+    for (const l of chatgpt.limits || []) {
+      const expired = l.resetsAt && l.resetsAt < Date.now();
+      const u = expired ? 0 : Math.round(l.utilization);
+      g += `<div class="row"><span>${esc(l.name)}</span><b>${u}%</b></div>
+        <div class="bar"><span style="width:${u}%;background:var(--chatgpt)"></span></div>
+        ${l.resetsAt && !expired ? `<div class="muted" style="margin:-4px 0 6px">리셋까지 ${left(l.resetsAt)}</div>` : ''}`;
+    }
+    g += `<div class="row"><span>최근 3시간</span><b>${last3h.length}회</b></div>
+      <div class="row"><span>오늘</span><b>${todayEv.length}회</b></div>
+      <div class="row"><span>최근 7일</span><b>${week.length}회</b></div>`;
+    if (chatgpt.pending > 0) g += `<div class="muted">대화 ${chatgpt.pending}개 더 읽는 중… (몇 분 걸려요)</div>`;
+  }
+  if (chatgpt.error) g += `<div class="muted bad">최근 오류: ${esc(chatgpt.error)} — chatgpt.com 탭을 열어 두면 갱신돼요</div>`;
   for (const [m, n] of Object.entries(byModel).sort((a, b) => b[1] - a[1])) {
     g += `<div class="row muted"><span>· ${esc(m)}</span><span>${n}회</span></div>`;
   }

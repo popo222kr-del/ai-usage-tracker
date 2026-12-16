@@ -99,6 +99,7 @@ async function pullRemote({ quiet = true } = {}) {
     if (!f) throw new Error('동기화 파일이 아직 없음');
     const text = f.truncated ? await fetch(f.raw_url, { cache: 'no-store' }).then(x => x.text()) : f.content;
     sync.data = JSON.parse(text);
+    addGptLimitTrackers();
     sync.pulledAt = Date.now();
     sync.error = null;
     if (!quiet) toast('동기화했어요');
@@ -112,8 +113,24 @@ async function pullRemote({ quiet = true } = {}) {
   }
 }
 
-function claudeLimit(key) {
-  return sync.data?.claude?.limits?.find(l => l.key === key) || null;
+const GPT_KEYS = { primary: '5시간 단위 한도', secondary: '주간 사용 한도' };
+function limitFor(t) {
+  const src = t.service === 'chatgpt' ? sync.data?.chatgpt : sync.data?.claude;
+  const l = src?.limits?.find(x => x.key === t.autoKey);
+  return l ? { ...l, at: src.fetchedAt } : null;
+}
+// ChatGPT 사용 한도(%)가 처음 들어오면 항목을 자동으로 추가
+function addGptLimitTrackers() {
+  const limits = sync.data?.chatgpt?.limits;
+  if (!limits?.length || state.gptLimitsAdded) return;
+  state.gptLimitsAdded = true;
+  const at = Math.max(0, state.trackers.findLastIndex(t => t.service === 'claude') + 1);
+  const add = limits.filter(l => !state.trackers.some(t => t.service === 'chatgpt' && t.autoKey === l.key)).map(l => ({
+    id: uid(), service: 'chatgpt', name: l.name, mode: 'percent', percent: 0, resetAt: null, autoKey: l.key,
+    window: l.key === 'secondary' ? 'weekly' : 'rolling', hours: 5, day: 1, hour: 9,
+  }));
+  state.trackers.splice(at, 0, ...add);
+  save();
 }
 function modelMatch(patterns, model) {
   return String(patterns).split(',').map(p => p.trim().toLowerCase()).filter(Boolean)
@@ -162,10 +179,10 @@ function rollover(t, now = Date.now()) {
 // { used, limit, pct, resetAt, note }
 function status(t, now = Date.now()) {
   if (t.mode === 'percent' && t.autoKey) {
-    const l = claudeLimit(t.autoKey);
+    const l = limitFor(t);
     if (l) {
       const expired = l.resetsAt && l.resetsAt <= now;
-      return { pct: expired ? 0 : l.utilization, resetAt: expired ? null : l.resetsAt, auto: true, at: sync.data.claude.fetchedAt };
+      return { pct: expired ? 0 : l.utilization, resetAt: expired ? null : l.resetsAt, auto: true, at: l.at };
     }
   }
   if (t.mode === 'percent') {
@@ -188,7 +205,8 @@ function status(t, now = Date.now()) {
   }
   const used = ev.length;
   const auto = !!(t.autoModels && sync.data?.chatgpt);
-  return { used, limit: t.limit, pct: t.limit ? (used / t.limit) * 100 : 0, resetAt, auto, at: auto ? sync.data.updatedAt : null };
+  const at = auto ? (sync.data.chatgpt.fetchedAt || sync.data.updatedAt) : null;
+  return { used, limit: t.limit, pct: t.limit ? (used / t.limit) * 100 : 0, resetAt, auto, at };
 }
 
 /* ---------- 포맷 ---------- */
@@ -230,9 +248,41 @@ function render() {
   if (!$('#tab-settings').hidden) { renderTrackerList(); renderSync(); }
 }
 
+// 간단히 보기: 서비스별로 이름 · 막대 · % 만
+function renderMini(now) {
+  const groups = {};
+  for (const t of state.trackers) (groups[t.service] ||= []).push(t);
+  return Object.entries(groups).map(([svc, list]) => {
+    const sts = list.map(t => status(t, now));
+    const ats = sts.filter(s => s.auto && s.at).map(s => s.at);
+    const rows = list.map((t, i) => {
+      const s = sts[i];
+      const pct = Math.max(0, Math.min(100, s.pct));
+      const value = t.mode === 'percent' ? `${Math.round(s.pct)}%` : `${s.used}<small>/${s.limit}</small>`;
+      const reset = s.resetAt ? `${fmtLeft(s.resetAt - now)} 후 리셋` : '';
+      const btn = s.auto ? ''
+        : t.mode === 'percent' ? `<button class="mini-btn" data-action="update-pct" data-id="${t.id}" aria-label="값 입력">✎</button>`
+        : `<button class="mini-btn" data-action="plus" data-id="${t.id}" aria-label="1회 더하기">＋</button>`;
+      return `<div class="mini-row">
+        <div class="mini-top"><span class="mini-name">${esc(t.name)}</span><span class="mini-reset">${reset}</span><b class="mini-val ${level(pct)}">${value}</b>${btn}</div>
+        <div class="mini-bar ${level(pct)}"><span style="width:${pct}%"></span></div>
+      </div>`;
+    }).join('');
+    return `<section class="mini-group" data-svc="${svc}">
+      <header><span class="svc">${SVC_LABEL[svc] || '기타'}</span>${ats.length ? `<span class="mini-at">${ago(Math.min(...ats))} 갱신</span>` : ''}</header>
+      ${rows}
+    </section>`;
+  }).join('');
+}
+
 function renderCards(now) {
   const el = $('#cards');
+  const mini = state.view !== 'cards';
+  document.body.classList.toggle('mini-mode', mini);
+  $('#view-toggle').textContent = mini ? '자세히' : '간단히';
+  el.className = mini ? 'mini' : 'cards';
   if (!state.trackers.length) { el.innerHTML = '<p class="empty">추적할 항목을 추가하세요.</p>'; return; }
+  if (mini) { el.innerHTML = renderMini(now); return; }
   el.innerHTML = state.trackers.map(t => {
     const s = status(t, now);
     const pct = Math.max(0, Math.min(100, s.pct));
@@ -248,7 +298,7 @@ function renderCards(now) {
       ? `남은 횟수 <strong>${Math.max(0, s.limit - s.used)}</strong>`
       : `남은 양 <strong>${Math.max(0, 100 - Math.round(s.pct))}%</strong>`;
     const autoNote = s.auto
-      ? `<div class="auto-note${now - s.at > 30 * 60e3 ? ' stale' : ''}">⚡ 자동 · ${ago(s.at)} 갱신${t.mode === 'count' ? ' · 휴대폰 앱에서 보낸 건 ＋1' : ''}</div>`
+      ? `<div class="auto-note${now - s.at > 30 * 60e3 ? ' stale' : ''}">⚡ 자동 · ${ago(s.at)} 갱신${t.mode === 'count' ? (sync.data?.chatgpt?.source === 'history' ? ' · 계정 전체 대화 기록 기준' : ' · 휴대폰 앱에서 보낸 건 ＋1') : ''}</div>`
       : '';
     const actions = t.mode === 'percent'
       ? (s.auto
@@ -386,6 +436,7 @@ const actions = {
   },
   'update-pct'(id) { openPercent(find(id)); },
   pull() { pullRemote({ quiet: false }); },
+  'toggle-view'() { state.view = state.view === 'cards' ? 'mini' : 'cards'; save(); render(); },
   connect() {
     const c = parseConnectCode($('#connect-code').value);
     if (!c) { alert('연결 코드가 올바르지 않아요. PC 확장 프로그램 설정에서 복사한 코드를 붙여넣으세요.'); return; }
@@ -502,11 +553,18 @@ function openTracker(t) {
   f.service.value = v.service; f.name.value = v.name; f.mode.value = v.mode;
   f.limit.value = v.limit ?? 50; f.window.value = v.window;
   f.hours.value = v.hours ?? 5; f.day.value = v.day ?? 1; f.hour.value = v.hour ?? 9;
-  const keys = { ...CLAUDE_KEYS };
-  for (const l of sync.data?.claude?.limits || []) keys[l.key] ||= l.name || l.key;
-  f.autoKey.innerHTML = '<option value="">사용 안 함 (직접 입력)</option>' +
-    Object.entries(keys).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('');
-  f.autoKey.value = v.autoKey || '';
+  const fillKeys = () => {
+    const gpt = f.service.value === 'chatgpt';
+    const keys = { ...(gpt ? GPT_KEYS : CLAUDE_KEYS) };
+    for (const l of (gpt ? sync.data?.chatgpt?.limits : sync.data?.claude?.limits) || []) keys[l.key] ||= l.name || l.key;
+    const cur = f.autoKey.value;
+    f.autoKey.innerHTML = '<option value="">사용 안 함 (직접 입력)</option>' +
+      Object.entries(keys).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('');
+    f.autoKey.value = keys[cur] ? cur : '';
+  };
+  f.autoKey.innerHTML = `<option value="${esc(v.autoKey || '')}"></option>`; f.autoKey.value = v.autoKey || '';
+  fillKeys();
+  f.service.onchange = fillKeys;
   f.autoModels.value = v.autoModels || '';
   const models = seenModels();
   $('#trk-models-hint').textContent = models.length ? `감지된 모델: ${models.join(', ')}` : '예: * (전체), thinking, gpt-5';

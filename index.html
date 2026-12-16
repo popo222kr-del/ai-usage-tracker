@@ -15,7 +15,10 @@
 </head>
 <body>
   <header class="top">
-    <h1>AI 사용량</h1>
+    <div class="title-row">
+      <h1>AI 사용량</h1>
+      <button id="view-toggle" class="view-toggle" data-action="toggle-view">자세히</button>
+    </div>
     <nav class="tabs" role="tablist">
       <button role="tab" data-tab="dash" aria-selected="true">대시보드</button>
       <button role="tab" data-tab="history" aria-selected="false">기록</button>
@@ -151,7 +154,7 @@
         </select>
       </label>
       <label class="only-count">한도 (횟수) <input name="limit" type="number" min="1" inputmode="numeric"></label>
-      <label class="only-percent">자동 연동 (Claude 사용량)
+      <label class="only-percent">자동 연동 (사용량 %)
         <select name="autoKey"></select>
       </label>
       <label class="only-count">자동으로 셀 ChatGPT 모델 (비우면 자동 안 함)

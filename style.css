@@ -177,3 +177,32 @@ dialog .hint { display: block; margin: 4px 0 0; }
 .btn { display: inline-block; text-decoration: none; border: 1px solid var(--border); padding: 9px 14px; border-radius: 10px; color: var(--text); }
 .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
 .setup-banner .row-btns button { border: 1px solid var(--border); background: var(--bg); padding: 9px 12px; border-radius: 10px; }
+
+/* ---------- 간단히 보기 ---------- */
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 420px; }
+.title-row h1 { margin-bottom: 8px; }
+.view-toggle { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 3px 11px; font-size: .8rem; margin-bottom: 8px; }
+.mini-mode .top h1 { font-size: 1rem; }
+.mini-mode .top { padding-top: calc(env(safe-area-inset-top) + 8px); }
+.mini-mode .tabs button { padding: 4px 0; font-size: .85rem; }
+.mini-mode main { padding: 10px; max-width: 560px; }
+.mini-mode #tab-dash .quick-links, .mini-mode #tab-dash > .add-btn { display: none; }
+.mini { display: flex; flex-direction: column; gap: 8px; }
+.mini-group { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px 10px; }
+.mini-group[data-svc="claude"] { --svc: var(--claude); }
+.mini-group[data-svc="chatgpt"] { --svc: var(--chatgpt); }
+.mini-group[data-svc="other"] { --svc: var(--other); }
+.mini-group header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px; }
+.mini-group .svc { font-size: .7rem; }
+.mini-at { font-size: .7rem; color: var(--muted); }
+.mini-row { padding: 4px 0 2px; }
+.mini-top { display: flex; align-items: baseline; gap: 8px; font-size: .85rem; }
+.mini-name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-reset { font-size: .72rem; color: var(--muted); white-space: nowrap; }
+.mini-val { font-variant-numeric: tabular-nums; min-width: 38px; text-align: right; }
+.mini-val small { color: var(--muted); font-weight: 500; }
+.mini-val.warn { color: var(--warn); } .mini-val.bad { color: var(--bad); }
+.mini-bar { height: 6px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 4px; }
+.mini-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--svc); transition: width .3s; }
+.mini-bar.warn > span { background: var(--warn); } .mini-bar.bad > span { background: var(--bad); }
+.mini-btn { border: 1px solid var(--border); background: var(--bg); border-radius: 6px; padding: 0 7px; font-size: .8rem; line-height: 1.5; }

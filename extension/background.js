@@ -3,7 +3,7 @@ importScripts('lib.js');
 
 /* 저장 키
  * claude:   { limits, fetchedAt, error, orgId }
- * events:   [[시각, 모델], ...]  ChatGPT 메시지 기록
+ * chatgpt:  { convs: {대화ID: {u, m:[[시각, 모델]]}}, fetchedAt, error, pending }  계정 전체 대화 기록 기준
  * settings: { token, gistId }
  * sync:     { lastAt, error, dirty }
  */
@@ -26,6 +26,7 @@ chrome.runtime.onStartup.addListener(ensureAlarm);
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'tick') return;
   await refreshClaude();
+  await refreshChatGPT();
   await pushIfDirty();
 });
 
@@ -62,32 +63,44 @@ function saveClaude(limits, orgId) {
   });
 }
 
-/* ---------- ChatGPT: 메시지 전송 감지 ---------- */
-const seenRequests = new Set();
+/* ---------- ChatGPT: 대화 기록으로 계정 전체 메시지 세기 ---------- */
+let chatgptRunning = false;
+async function refreshChatGPT() {
+  if (chatgptRunning) return;
+  chatgptRunning = true;
+  try {
+    const fetchJson = await AIUT.makeChatGPTFetcher('https://chatgpt.com');
+    const { chatgpt = {} } = await get('chatgpt');
+    // 사용 한도(%)는 계정·플랜에 따라 없을 수 있어서 실패해도 무시
+    let limits = [];
+    try { limits = AIUT.parseOpenAIUsage(await fetchJson('/backend-api/wham/usage')); } catch (e) { /* 없음 */ }
+    const { convs, pending } = await AIUT.collectChatGPT(fetchJson, chatgpt.convs);
+    await saveChatGPT(convs, pending, limits);
+  } catch (e) {
+    await serial(async () => {
+      const { chatgpt = {} } = await get('chatgpt');
+      await set({ chatgpt: { ...chatgpt, error: String(e.message || e), errorAt: Date.now() } });
+    });
+  } finally {
+    chatgptRunning = false;
+  }
+}
+
+function saveChatGPT(convs, pending, limits) {
+  return serial(async () => {
+    const { chatgpt = {} } = await get('chatgpt');
+    await set({ chatgpt: { convs, pending, limits: limits || chatgpt.limits || [], fetchedAt: Date.now(), error: null } });
+    await markDirty();
+  });
+}
+
+// PC 크롬에서 메시지를 보내면 조금 뒤 기록을 다시 읽어 바로 반영
+let chatTimer = null;
 chrome.webRequest.onBeforeRequest.addListener(details => {
   if (details.method !== 'POST' || !AIUT.isChatSendUrl(details.url)) return;
-  if (seenRequests.has(details.requestId)) return;
-  seenRequests.add(details.requestId);
-  if (seenRequests.size > 200) seenRequests.clear();
-  let model = 'unknown';
-  const raw = details.requestBody && details.requestBody.raw;
-  if (raw && raw.length) {
-    const text = raw.map(p => (p.bytes ? new TextDecoder().decode(p.bytes) : '')).join('');
-    model = AIUT.extractModel(text);
-  }
-  recordChat(Date.now(), model);
-}, { urls: ['https://chatgpt.com/backend-api/*', 'https://chat.openai.com/backend-api/*'] }, ['requestBody']);
-
-function recordChat(t, model) {
-  return serial(async () => {
-    const { events = [] } = await get('events');
-    const cutoff = Date.now() - AIUT.KEEP_MS;
-    const next = events.filter(e => e[0] >= cutoff);
-    next.push([t, model]);
-    await set({ events: next });
-    await markDirty();
-  }).then(schedulePush);
-}
+  clearTimeout(chatTimer);
+  chatTimer = setTimeout(async () => { await refreshChatGPT(); await pushIfDirty(); }, 15000);
+}, { urls: ['https://chatgpt.com/backend-api/*', 'https://chat.openai.com/backend-api/*'] });
 
 /* ---------- Gist 동기화 ---------- */
 async function markDirty() {
@@ -127,13 +140,19 @@ async function gh(path, opts = {}, token) {
 
 function push() {
   return serial(async () => {
-    const { settings = {}, claude = {}, events = [], sync = {} } = await get(['settings', 'claude', 'events', 'sync']);
+    const { settings = {}, claude = {}, chatgpt = {}, sync = {} } = await get(['settings', 'claude', 'chatgpt', 'sync']);
     if (!settings.token) return;
     const payload = {
       v: 1,
       updatedAt: Date.now(),
       claude: { limits: claude.limits || [], fetchedAt: claude.fetchedAt || null, error: claude.error || null },
-      chatgpt: { events: events.filter(e => e[0] >= Date.now() - AIUT.KEEP_MS) },
+      chatgpt: {
+        source: 'history',
+        limits: chatgpt.limits || [],
+        fetchedAt: chatgpt.fetchedAt || null,
+        error: chatgpt.error || null,
+        events: AIUT.flattenConvs(chatgpt.convs).filter(e => e[0] >= Date.now() - AIUT.KEEP_MS),
+      },
     };
     const files = { [AIUT.GIST_FILE]: { content: JSON.stringify(payload) } };
     try {
@@ -162,8 +181,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await saveClaude(msg.limits, msg.orgId || null);
       schedulePush();
       reply({ ok: true });
+    } else if (msg.type === 'chatgpt-tab') {
+      // 백그라운드에서 읽기가 막혔을 때만 chatgpt.com 탭이 대신 읽음
+      const { chatgpt = {} } = await get('chatgpt');
+      const stale = !chatgpt.fetchedAt || Date.now() - chatgpt.fetchedAt > 8 * 60e3;
+      reply({ need: stale && !chatgptRunning, prev: chatgpt.convs || {} });
+    } else if (msg.type === 'chatgpt-convs' && msg.convs) {
+      await saveChatGPT(msg.convs, msg.pending || 0, msg.limits && msg.limits.length ? msg.limits : null);
+      schedulePush();
+      reply({ ok: true });
     } else if (msg.type === 'refresh') {
-      await refreshClaude();
+      await Promise.all([refreshClaude(), refreshChatGPT()]);
       await push();
       reply({ ok: true });
     } else if (msg.type === 'push') {
@@ -179,3 +207,4 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 ensureAlarm();
+chrome.storage.local.remove('events'); // 예전 방식(크롬에서 보낸 것만 세기) 기록 정리
