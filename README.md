@@ -24,6 +24,15 @@ Claude · ChatGPT 구독 한도(Pro/Max, Plus) 사용량과 리셋 시간을 PC�
 - claude.ai / chatgpt.com의 비공식 내부 주소를 사용하므로, 사이트가 바뀌면 수정이 필요할 수 있습니다.
 - 토큰은 브라우저와 확장 프로그램에만 저장되며, 연결 코드/QR에 토큰이 들어 있으니 공유하지 마세요.
 
+## 바탕화면 위젯 (윈도우 · Rainmeter)
+`widget/AIUsage/`는 Rainmeter 위젯입니다. 바탕화면에 고정되어 1분마다 동기화 데이터를 읽어 Claude·ChatGPT 사용률과 리셋까지 남은 시간을 보여줍니다.
+
+1. https://www.rainmeter.net 에서 Rainmeter 설치
+2. `ai-usage-widget.rmskin`을 더블클릭해 설치 (안 되면 `ai-usage-widget.zip`을 `문서\Rainmeter\Skins`에 풀기)
+3. 위젯 우클릭 → **연결 코드 입력** → 확장 프로그램 설정의 연결 코드 붙여넣기
+
+`AIUsage.ini`는 한글 때문에 UTF-16 LE로 저장되어 있습니다. 고친 뒤에는 `.rmskin`/`.zip`을 다시 만들어 주세요.
+
 ## 직접 입력
 확장 프로그램 없이도 [값 업데이트](퍼센트)와 [＋1](횟수)로 직접 기록할 수 있습니다. 한도 값은 설정 탭에서 플랜에 맞게 바꾸세요.
 

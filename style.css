@@ -206,3 +206,5 @@ dialog .hint { display: block; margin: 4px 0 0; }
 .mini-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--svc); transition: width .3s; }
 .mini-bar.warn > span { background: var(--warn); } .mini-bar.bad > span { background: var(--bad); }
 .mini-btn { border: 1px solid var(--border); background: var(--bg); border-radius: 6px; padding: 0 7px; font-size: .8rem; line-height: 1.5; }
+
+.steps { padding-left: 20px; margin: 6px 0; font-size: .9rem; } .steps li { margin: 4px 0; } .steps a, .sync-box .hint a { color: var(--text); }
