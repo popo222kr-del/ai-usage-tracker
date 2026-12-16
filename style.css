@@ -145,6 +145,7 @@ dialog legend { font-size: .88rem; color: var(--muted); padding: 0; }
 menu { display: flex; gap: 8px; padding: 0; margin: 18px 0 0; }
 menu .spacer { flex: 1; }
 dialog:not(.mode-count) .only-count,
+dialog:not(.mode-percent) .only-percent,
 dialog:not(.win-rolling) .only-rolling,
 dialog:not(.win-weekly) .only-weekly { display: none; }
 
@@ -154,3 +155,17 @@ dialog:not(.win-weekly) .only-weekly { display: none; }
   opacity: 0; pointer-events: none; transition: .2s; white-space: nowrap;
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.auto-note { font-size: .8rem; color: var(--ok); margin-top: -4px; }
+.auto-note.stale { color: var(--warn); }
+.sync-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.sync-status { margin: 0 0 6px; font-weight: 600; }
+.ok-text { color: var(--ok); } .bad-text { color: var(--bad); }
+.connect-row { display: flex; gap: 8px; }
+.connect-row input { flex: 1; min-width: 0; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.connect-row button { border: 1px solid var(--text); background: var(--text); color: var(--bg); border-radius: 10px; padding: 9px 14px; font-weight: 600; }
+.install { margin-top: 8px; font-size: .9rem; }
+.install summary { cursor: pointer; color: var(--muted); }
+.install ol { padding-left: 20px; } .install li { margin: 4px 0; }
+.install a { color: var(--text); }
+dialog .hint { display: block; margin: 4px 0 0; }

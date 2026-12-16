@@ -1,0 +1,62 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const ago = t => {
+  if (!t) return '없음';
+  const m = Math.round((Date.now() - t) / 60e3);
+  return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`;
+};
+const left = t => {
+  const m = Math.max(0, Math.round((t - Date.now()) / 60e3));
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return d ? `${d}일 ${h}시간` : h ? `${h}시간 ${m % 60}분` : `${m}분`;
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function render() {
+  const { claude = {}, events = [], sync = {}, settings = {} } = await chrome.storage.local.get(['claude', 'events', 'sync', 'settings']);
+
+  let h = '<div class="row"><span class="svc-claude">Claude</span><span class="muted">' + ago(claude.fetchedAt) + ' 갱신</span></div>';
+  if (claude.limits && claude.limits.length) {
+    for (const l of claude.limits) {
+      const expired = l.resetsAt && l.resetsAt < Date.now();
+      const u = expired ? 0 : Math.round(l.utilization);
+      h += `<div class="row"><span>${esc(l.name)}</span><b>${u}%</b></div>
+        <div class="bar"><span style="width:${u}%"></span></div>
+        ${l.resetsAt && !expired ? `<div class="muted" style="margin:-4px 0 6px">리셋까지 ${left(l.resetsAt)}</div>` : ''}`;
+    }
+  } else {
+    h += '<div class="muted">아직 데이터가 없어요. claude.ai에 로그인한 뒤 탭을 한 번 열어 주세요.</div>';
+  }
+  if (claude.error) h += `<div class="muted bad">최근 오류: ${esc(claude.error)} — claude.ai 탭을 열어 두면 갱신돼요</div>`;
+  $('#claude').innerHTML = h;
+
+  const now = Date.now();
+  const last3h = events.filter(e => e[0] > now - 3 * 3600e3);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const todayEv = events.filter(e => e[0] >= today.getTime());
+  const byModel = {};
+  for (const e of todayEv) byModel[e[1]] = (byModel[e[1]] || 0) + 1;
+  let g = `<div class="row"><span class="svc-chatgpt">ChatGPT</span><span class="muted">자동 카운트</span></div>
+    <div class="row"><span>최근 3시간</span><b>${last3h.length}회</b></div>
+    <div class="row"><span>오늘</span><b>${todayEv.length}회</b></div>`;
+  for (const [m, n] of Object.entries(byModel).sort((a, b) => b[1] - a[1])) {
+    g += `<div class="row muted"><span>· ${esc(m)}</span><span>${n}회</span></div>`;
+  }
+  $('#chatgpt').innerHTML = g;
+
+  $('#sync').innerHTML = !settings.token
+    ? '<span class="bad">휴대폰 동기화가 꺼져 있어요. [설정]에서 연결하세요.</span>'
+    : sync.error ? `<span class="bad">동기화 오류: ${esc(sync.error)}</span>`
+    : `휴대폰 동기화: ${ago(sync.lastAt)}`;
+}
+
+$('#open').onclick = () => chrome.tabs.create({ url: AIUT.DASHBOARD_URL });
+$('#options').onclick = () => chrome.runtime.openOptionsPage();
+$('#refresh').onclick = async () => {
+  $('#refresh').disabled = true; $('#refresh').textContent = '갱신 중…';
+  await chrome.runtime.sendMessage({ type: 'refresh' });
+  $('#refresh').disabled = false; $('#refresh').textContent = '지금 갱신';
+  render();
+};
+chrome.storage.onChanged.addListener(render);
+render();

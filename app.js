@@ -11,12 +11,12 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 function defaultState() {
   return {
-    version: 1,
+    version: 2,
     trackers: [
-      { id: uid(), service: 'claude', name: '현재 세션', mode: 'percent', window: 'rolling', hours: 5, percent: 0, resetAt: null },
-      { id: uid(), service: 'claude', name: '주간 한도 (모든 모델)', mode: 'percent', window: 'weekly', day: 1, hour: 9, percent: 0, resetAt: null },
-      { id: uid(), service: 'chatgpt', name: '메시지', mode: 'count', limit: 80, window: 'rolling', hours: 3, events: [] },
-      { id: uid(), service: 'chatgpt', name: 'Thinking 모델 (주간)', mode: 'count', limit: 200, window: 'weekly', day: 1, hour: 9, events: [] },
+      { id: uid(), service: 'claude', name: '현재 세션', mode: 'percent', window: 'rolling', hours: 5, percent: 0, resetAt: null, autoKey: 'five_hour' },
+      { id: uid(), service: 'claude', name: '주간 한도 (모든 모델)', mode: 'percent', window: 'weekly', day: 1, hour: 9, percent: 0, resetAt: null, autoKey: 'seven_day' },
+      { id: uid(), service: 'chatgpt', name: '메시지', mode: 'count', limit: 80, window: 'rolling', hours: 3, events: [], autoModels: '*' },
+      { id: uid(), service: 'chatgpt', name: 'Thinking 모델 (주간)', mode: 'count', limit: 200, window: 'weekly', day: 1, hour: 9, events: [], autoModels: 'thinking' },
     ],
     log: [],
   };
@@ -41,7 +41,13 @@ function normalize(s) {
     t.id ||= uid();
     if (t.mode === 'count') t.events = Array.isArray(t.events) ? t.events : [];
     if (t.mode === 'percent') t.percent = Number(t.percent) || 0;
+    // v1 → v2: 기본 항목에 자동 연동 연결
+    if (!(s.version >= 2)) {
+      if (t.service === 'claude' && t.mode === 'percent') t.autoKey ??= t.window === 'weekly' ? 'seven_day' : 'five_hour';
+      if (t.service === 'chatgpt' && t.mode === 'count') t.autoModels ??= /thinking/i.test(t.name) ? 'thinking' : '*';
+    }
   });
+  s.version = 2;
   return s;
 }
 
@@ -51,6 +57,85 @@ function save() {
   state.trackers.forEach(t => { if (t.events) t.events = t.events.filter(e => e >= cutoff); });
   localStorage.setItem(STORE_KEY, JSON.stringify(state));
 }
+
+/* ---------- 자동 연동 (확장 프로그램 → GitHub Gist → 여기) ---------- */
+const SYNC_KEY = 'ai-usage-tracker.sync'; // 토큰은 내보내기에 포함되지 않게 따로 저장
+let sync = loadSync();
+function loadSync() {
+  try { return JSON.parse(localStorage.getItem(SYNC_KEY)) || {}; } catch { return {}; }
+}
+function saveSync() { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); }
+
+const CLAUDE_KEYS = {
+  five_hour: '현재 세션 (5시간)',
+  seven_day: '주간 (모든 모델)',
+  seven_day_opus: '주간 (Opus)',
+  seven_day_sonnet: '주간 (Sonnet)',
+  seven_day_oauth_apps: '주간 (Claude Code 등)',
+};
+
+function parseConnectCode(code) {
+  const m = String(code).trim().match(/AIUT1\.([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  try {
+    const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+    const j = JSON.parse(decodeURIComponent(escape(atob(b64))));
+    return j.t && j.g ? { token: j.t, gistId: j.g } : null;
+  } catch { return null; }
+}
+
+let pulling = false;
+async function pullRemote({ quiet = true } = {}) {
+  if (!sync.token || !sync.gistId || pulling) return;
+  pulling = true;
+  try {
+    const r = await fetch(`https://api.github.com/gists/${sync.gistId}`, {
+      cache: 'no-store',
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${sync.token}` },
+    });
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 올바르지 않거나 만료됨' : r.status === 404 ? 'Gist를 찾을 수 없음' : `GitHub 응답 ${r.status}`);
+    const g = await r.json();
+    const f = g.files && g.files['ai-usage.json'];
+    if (!f) throw new Error('동기화 파일이 아직 없음');
+    const text = f.truncated ? await fetch(f.raw_url, { cache: 'no-store' }).then(x => x.text()) : f.content;
+    sync.data = JSON.parse(text);
+    sync.pulledAt = Date.now();
+    sync.error = null;
+    if (!quiet) toast('동기화했어요');
+  } catch (e) {
+    sync.error = String(e.message || e);
+    if (!quiet) toast('동기화 실패: ' + sync.error);
+  } finally {
+    pulling = false;
+    saveSync();
+    render();
+  }
+}
+
+function claudeLimit(key) {
+  return sync.data?.claude?.limits?.find(l => l.key === key) || null;
+}
+function modelMatch(patterns, model) {
+  return String(patterns).split(',').map(p => p.trim().toLowerCase()).filter(Boolean)
+    .some(p => p === '*' || String(model).toLowerCase().includes(p));
+}
+// 횟수형 항목의 기록 = 직접 누른 기록 + 자동 감지된 기록
+function allEvents(t) {
+  const auto = t.autoModels && sync.data?.chatgpt?.events
+    ? sync.data.chatgpt.events.filter(e => modelMatch(t.autoModels, e[1])).map(e => e[0])
+    : [];
+  return auto.length ? t.events.concat(auto) : t.events;
+}
+function seenModels() {
+  const c = {};
+  for (const e of sync.data?.chatgpt?.events || []) c[e[1]] = (c[e[1]] || 0) + 1;
+  return Object.entries(c).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+}
+const ago = t => {
+  if (!t) return '없음';
+  const m = Math.round((Date.now() - t) / 60e3);
+  return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`;
+};
 
 /* ---------- 리셋 계산 ---------- */
 // 가장 최근에 지난 주간 리셋 시각
@@ -76,12 +161,19 @@ function rollover(t, now = Date.now()) {
 
 // { used, limit, pct, resetAt, note }
 function status(t, now = Date.now()) {
+  if (t.mode === 'percent' && t.autoKey) {
+    const l = claudeLimit(t.autoKey);
+    if (l) {
+      const expired = l.resetsAt && l.resetsAt <= now;
+      return { pct: expired ? 0 : l.utilization, resetAt: expired ? null : l.resetsAt, auto: true, at: sync.data.claude.fetchedAt };
+    }
+  }
   if (t.mode === 'percent') {
     let resetAt = t.resetAt;
     if (!resetAt && t.window === 'weekly') resetAt = lastWeeklyReset(t, now) + WEEK;
     return { pct: t.percent, resetAt };
   }
-  let ev = t.events, resetAt = null;
+  let ev = allEvents(t), resetAt = null;
   if (t.window === 'rolling') {
     const from = now - t.hours * HOUR;
     ev = ev.filter(e => e > from);
@@ -95,7 +187,8 @@ function status(t, now = Date.now()) {
     ev = ev.filter(e => e >= from);
   }
   const used = ev.length;
-  return { used, limit: t.limit, pct: t.limit ? (used / t.limit) * 100 : 0, resetAt };
+  const auto = !!(t.autoModels && sync.data?.chatgpt);
+  return { used, limit: t.limit, pct: t.limit ? (used / t.limit) * 100 : 0, resetAt, auto, at: auto ? sync.data.updatedAt : null };
 }
 
 /* ---------- 포맷 ---------- */
@@ -133,7 +226,7 @@ function render() {
   if (changed) save();
   renderCards(now);
   if (!$('#tab-history').hidden) renderHistory(now);
-  if (!$('#tab-settings').hidden) renderTrackerList();
+  if (!$('#tab-settings').hidden) { renderTrackerList(); renderSync(); }
 }
 
 function renderCards(now) {
@@ -153,8 +246,13 @@ function renderCards(now) {
     const remain = t.mode === 'count'
       ? `남은 횟수 <strong>${Math.max(0, s.limit - s.used)}</strong>`
       : `남은 양 <strong>${Math.max(0, 100 - Math.round(s.pct))}%</strong>`;
+    const autoNote = s.auto
+      ? `<div class="auto-note${now - s.at > 30 * 60e3 ? ' stale' : ''}">⚡ 자동 · ${ago(s.at)} 갱신${t.mode === 'count' ? ' · 휴대폰 앱에서 보낸 건 ＋1' : ''}</div>`
+      : '';
     const actions = t.mode === 'percent'
-      ? `<button class="primary" data-action="update-pct" data-id="${t.id}">값 업데이트</button>`
+      ? (s.auto
+        ? `<button data-action="pull" data-id="${t.id}">지금 동기화</button>`
+        : `<button class="primary" data-action="update-pct" data-id="${t.id}">값 업데이트</button>`)
       : `<button data-action="minus" data-id="${t.id}" aria-label="1회 빼기">−1</button>
          <button class="primary plus" data-action="plus" data-id="${t.id}">＋1</button>
          ${t.window === 'none' ? `<button data-action="manual-reset" data-id="${t.id}">리셋</button>` : ''}`;
@@ -168,13 +266,14 @@ function renderCards(now) {
         <div class="big">${big}</div>
         <div class="bar ${level(pct)}"><span style="width:${pct}%"></span></div>
         <div class="meta"><span>${reset}</span><span>${remain}</span></div>
+        ${autoNote}
         <div class="card-actions">${actions}</div>
       </article>`;
   }).join('');
 }
 
 function renderHistory(now) {
-  // 7일 막대그래프: ＋1로 기록한 횟수형 항목만
+  // 7일 막대그래프: 횟수형 항목 (자동 감지 포함, ChatGPT는 서비스 전체를 한 번만 셈)
   const days = [];
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   for (let i = 6; i >= 0; i--) {
@@ -184,6 +283,7 @@ function renderHistory(now) {
       if (t.mode !== 'count') return;
       counts[t.service] += t.events.filter(e => e >= start && e < start + DAY).length;
     });
+    for (const e of sync.data?.chatgpt?.events || []) if (e[0] >= start && e[0] < start + DAY) counts.chatgpt++;
     days.push({ start, counts, total: counts.claude + counts.chatgpt + counts.other });
   }
   const max = Math.max(1, ...days.map(d => d.total));
@@ -203,7 +303,7 @@ function renderHistory(now) {
     legend = document.createElement('div'); legend.id = 'week-legend'; legend.className = 'legend';
     $('#week-chart').after(legend);
   }
-  legend.innerHTML = `<span><i style="background:var(--claude)"></i>Claude</span><span><i style="background:var(--chatgpt)"></i>ChatGPT</span><span>＋1로 기록한 횟수</span>`;
+  legend.innerHTML = `<span><i style="background:var(--claude)"></i>Claude</span><span><i style="background:var(--chatgpt)"></i>ChatGPT</span><span>메시지 횟수</span>`;
 
   // 로그
   const items = [...state.log].sort((a, b) => b.t - a.t).slice(0, 200);
@@ -238,6 +338,22 @@ function renderTrackerList() {
     </div>`).join('') || '<p class="empty">항목이 없습니다.</p>';
 }
 
+function renderSync() {
+  const el = $('#sync-status');
+  if (!sync.token) {
+    el.innerHTML = '연결 안 됨';
+    $('#sync-connected').hidden = true; $('#sync-form').hidden = false;
+    return;
+  }
+  $('#sync-connected').hidden = false; $('#sync-form').hidden = true;
+  const d = sync.data;
+  el.innerHTML = sync.error
+    ? `<span class="bad-text">오류: ${esc(sync.error)}</span>`
+    : `<span class="ok-text">연결됨</span> · PC 확장 프로그램 마지막 업로드 ${ago(d?.updatedAt)} · Claude ${ago(d?.claude?.fetchedAt)} 갱신`;
+  const models = seenModels();
+  $('#seen-models').textContent = models.length ? `최근 감지된 ChatGPT 모델: ${models.join(', ')}` : '';
+}
+
 /* ---------- 동작 ---------- */
 const find = id => state.trackers.find(t => t.id === id);
 function addLog(t, kind, value) {
@@ -268,6 +384,18 @@ const actions = {
     t.manualResetAt = Date.now(); addLog(t, 'reset', 0); save(); render();
   },
   'update-pct'(id) { openPercent(find(id)); },
+  pull() { pullRemote({ quiet: false }); },
+  connect() {
+    const c = parseConnectCode($('#connect-code').value);
+    if (!c) { alert('연결 코드가 올바르지 않아요. PC 확장 프로그램 설정에서 복사한 코드를 붙여넣으세요.'); return; }
+    sync = { token: c.token, gistId: c.gistId }; saveSync();
+    $('#connect-code').value = '';
+    pullRemote({ quiet: false });
+  },
+  disconnect() {
+    if (!confirm('이 기기에서 자동 연동을 끌까요? (PC 확장 프로그램은 그대로 동작해요)')) return;
+    sync = {}; saveSync(); render(); toast('연결을 해제했어요');
+  },
   edit(id) { openTracker(find(id)); },
   'add-tracker'() { openTracker(null); },
   'move-up'(id) {
@@ -373,14 +501,22 @@ function openTracker(t) {
   f.service.value = v.service; f.name.value = v.name; f.mode.value = v.mode;
   f.limit.value = v.limit ?? 50; f.window.value = v.window;
   f.hours.value = v.hours ?? 5; f.day.value = v.day ?? 1; f.hour.value = v.hour ?? 9;
+  const keys = { ...CLAUDE_KEYS };
+  for (const l of sync.data?.claude?.limits || []) keys[l.key] ||= l.name || l.key;
+  f.autoKey.innerHTML = '<option value="">사용 안 함 (직접 입력)</option>' +
+    Object.entries(keys).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('');
+  f.autoKey.value = v.autoKey || '';
+  f.autoModels.value = v.autoModels || '';
+  const models = seenModels();
+  $('#trk-models-hint').textContent = models.length ? `감지된 모델: ${models.join(', ')}` : '예: * (전체), thinking, gpt-5';
   $('#trk-delete').hidden = isNew;
-  const sync = () => {
+  const syncForm = () => {
     dlg.className = `mode-${f.mode.value} win-${f.window.value}`;
     f.limit.required = f.mode.value === 'count';
     f.hours.required = f.window.value === 'rolling';
     f.hour.required = f.window.value === 'weekly';
   };
-  f.mode.onchange = f.window.onchange = sync; sync();
+  f.mode.onchange = f.window.onchange = syncForm; syncForm();
   dlg.onclose = () => {
     if (dlg.returnValue === 'delete') {
       if (confirm(`'${v.name}' 항목을 삭제할까요?`)) {
@@ -396,8 +532,13 @@ function openTracker(t) {
       hours: Math.max(1, Number(f.hours.value) || 1),
       day: Number(f.day.value), hour: Math.min(23, Math.max(0, Number(f.hour.value) || 0)),
     };
-    if (next.mode === 'count') { next.limit = Math.max(1, Number(f.limit.value) || 1); next.events ||= []; }
-    else { next.percent ??= 0; next.resetAt ??= null; }
+    if (next.mode === 'count') {
+      next.limit = Math.max(1, Number(f.limit.value) || 1); next.events ||= [];
+      next.autoModels = f.autoModels.value.trim() || undefined; delete next.autoKey;
+    } else {
+      next.percent ??= 0; next.resetAt ??= null;
+      next.autoKey = f.autoKey.value || undefined; delete next.autoModels;
+    }
     // 리셋 규칙이 바뀌면 이전에 입력한 퍼센트 리셋 시각은 무효
     if (t && (t.window !== next.window || t.day !== next.day || t.hour !== next.hour)) next.resetAt = null;
     if (isNew) state.trackers.push(next);
@@ -409,10 +550,27 @@ function openTracker(t) {
 }
 
 /* ---------- 시작 ---------- */
+// QR로 열린 경우: #connect=AIUT1.xxx
+function connectFromHash() {
+  const m = location.hash.match(/connect=(AIUT1\.[A-Za-z0-9_-]+)/);
+  if (!m) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  const c = parseConnectCode(m[1]);
+  if (c) { sync = { token: c.token, gistId: c.gistId }; saveSync(); setTimeout(() => toast('PC와 연결했어요'), 300); }
+  return !!c;
+}
+connectFromHash();
+window.addEventListener('hashchange', () => { if (connectFromHash()) pullRemote(); });
+
 render();
+pullRemote();
 setInterval(render, 30e3);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
-window.addEventListener('storage', e => { if (e.key === STORE_KEY) { state = load(); render(); } });
+setInterval(() => { if (!document.hidden) pullRemote(); }, 60e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); pullRemote(); } });
+window.addEventListener('storage', e => {
+  if (e.key === STORE_KEY) { state = load(); render(); }
+  if (e.key === SYNC_KEY) { sync = loadSync(); render(); }
+});
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
