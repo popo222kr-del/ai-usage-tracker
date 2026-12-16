@@ -224,6 +224,7 @@ function render() {
   let changed = false;
   state.trackers.forEach(t => { if (rollover(t, now)) changed = true; });
   if (changed) save();
+  $('#setup-banner').hidden = !!sync.token;
   renderCards(now);
   if (!$('#tab-history').hidden) renderHistory(now);
   if (!$('#tab-settings').hidden) { renderTrackerList(); renderSync(); }
