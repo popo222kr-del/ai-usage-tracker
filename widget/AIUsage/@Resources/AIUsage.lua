@@ -114,23 +114,40 @@ function Layout()
 
   set('MeterAgo', 'Text', data and fmtAgo(data.updatedAt) or '')
 
-  if #claude > 0 then
+  local function note(meter, text)
+    if text then
+      set(meter, 'Y', y); set(meter, 'Text', text); bang('!ShowMeter', meter); y = y + 18
+    else
+      bang('!HideMeter', meter)
+    end
+  end
+
+  if data then
+    -- Claude: show the reason when there are no values
     set('MeterHeadClaude', 'Y', y); bang('!ShowMeter', 'MeterHeadClaude'); y = y + 18
     for _, l in ipairs(claude) do
       if used >= MAX_ROWS then break end
       used = used + 1; y = row(used, y, 'claude', l)
     end
+    local cNote = nil
+    if #claude == 0 then cNote = (data.claude and data.claude.error) and '#T_claude_err#' or '#T_claude_none#' end
+    note('MeterNoteClaude', cNote)
   else
-    bang('!HideMeter', 'MeterHeadClaude')
+    bang('!HideMeter', 'MeterHeadClaude'); bang('!HideMeter', 'MeterNoteClaude')
   end
 
   local events = gpt.events or {}
-  if #gptLimits > 0 or #events > 0 then
+  if data then
     set('MeterHeadGPT', 'Y', y); bang('!ShowMeter', 'MeterHeadGPT'); y = y + 18
     for _, l in ipairs(gptLimits) do
       if used >= MAX_ROWS then break end
       used = used + 1; y = row(used, y, 'chatgpt', l)
     end
+    local gNote = nil
+    if gpt.source ~= 'history' then gNote = '#T_gpt_old#'
+    elseif gpt.error then gNote = '#T_gpt_err#'
+    elseif not gpt.fetchedAt then gNote = '#T_gpt_none#' end
+    note('MeterNoteGPT', gNote)
     -- message counts from conversation history
     local now = nowMs()
     local t = os.date('*t')
@@ -145,7 +162,7 @@ function Layout()
     set('MeterMsg', 'Text', '#L_msg3h# ' .. n3 .. '#U_cnt#   #L_today# ' .. nToday .. '#U_cnt#')
     bang('!ShowMeter', 'MeterMsg'); y = y + 20
   else
-    bang('!HideMeter', 'MeterHeadGPT'); bang('!HideMeter', 'MeterMsg')
+    bang('!HideMeter', 'MeterHeadGPT'); bang('!HideMeter', 'MeterMsg'); bang('!HideMeter', 'MeterNoteGPT')
   end
 
   for i = used + 1, MAX_ROWS do bang('!HideMeterGroup', 'Row' .. i) end
