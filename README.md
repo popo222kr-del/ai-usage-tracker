@@ -14,7 +14,7 @@ Claude · ChatGPT 구독 한도(Pro/Max, Plus) 사용량과 리셋 시간을 PC�
 ### 설치
 1. 대시보드 → 설정 → "확장 프로그램 파일(extension.zip)"을 받아 압축을 풉니다.
 2. 크롬에서 `chrome://extensions` → 오른쪽 위 **개발자 모드** 켜기.
-3. **압축해제된 확장 프로그램을 로드합니다** → 압축을 푼 `extension` 폴더 선택.
+3. **압축해제된 확장 프로그램을 로드합니다** → 압축을 푼 폴더(`manifest.json`이 보이는 폴더) 선택.
 4. 열리는 설정 페이지에서 GitHub 토큰(gist 권한만)을 넣고 저장합니다.
 5. 나오는 **QR을 휴대폰 카메라로 찍거나**, **연결 코드**를 대시보드 설정 → 자동 연동에 붙여넣습니다.
 
@@ -29,4 +29,4 @@ Claude · ChatGPT 구독 한도(Pro/Max, Plus) 사용량과 리셋 시간을 PC�
 
 ## 개발
 정적 파일만 있으면 됩니다. `python3 -m http.server` 후 http://localhost:8000
-`extension/`을 고치면 `zip -r extension.zip extension`으로 다시 묶어 주세요.
+`extension/`을 고치면 `cd extension && zip -r ../extension.zip .`으로 다시 묶어 주세요. (manifest.json이 압축 파일 맨 위에 있어야 함)
