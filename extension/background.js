@@ -18,10 +18,25 @@ const serial = fn => (queue = queue.then(fn, fn));
 function ensureAlarm() {
   chrome.alarms.get('tick', a => { if (!a) chrome.alarms.create('tick', { periodInMinutes: 5, delayInMinutes: 0.1 }); });
 }
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(details => {
   ensureAlarm();
-  chrome.runtime.openOptionsPage();
+  if (details.reason === 'install') chrome.runtime.openOptionsPage();
+  reinjectTabs();
 });
+
+// 설치·업데이트 직후에는 이미 열려 있던 탭에 콘텐츠 스크립트가 없어서 다시 넣어 줌
+async function reinjectTabs() {
+  const targets = [
+    { url: 'https://claude.ai/*', files: ['lib.js', 'content-claude.js'] },
+    { url: 'https://chatgpt.com/*', files: ['lib.js', 'content-chatgpt.js'] },
+  ];
+  for (const t of targets) {
+    const tabs = await chrome.tabs.query({ url: t.url }).catch(() => []);
+    for (const tab of tabs) {
+      chrome.scripting.executeScript({ target: { tabId: tab.id }, files: t.files }).catch(() => {});
+    }
+  }
+}
 chrome.runtime.onStartup.addListener(ensureAlarm);
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'tick') return;

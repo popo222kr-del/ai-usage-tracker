@@ -28,7 +28,7 @@ async function render() {
   } else {
     h += '<div class="muted">아직 데이터가 없어요. claude.ai에 로그인한 뒤 탭을 한 번 열어 주세요.</div>';
   }
-  if (claude.error) h += `<div class="muted bad">최근 오류: ${esc(claude.error)} — claude.ai 탭을 열어 두면 갱신돼요</div>`;
+  if (claude.error) h += `<div class="muted bad">최근 오류: ${esc(claude.error)} — claude.ai 탭을 열거나 새로고침(F5)하면 갱신돼요</div>`;
   $('#claude').innerHTML = h;
 
   const now = Date.now();
@@ -54,7 +54,7 @@ async function render() {
       <div class="row"><span>최근 7일</span><b>${week.length}회</b></div>`;
     if (chatgpt.pending > 0) g += `<div class="muted">대화 ${chatgpt.pending}개 더 읽는 중… (몇 분 걸려요)</div>`;
   }
-  if (chatgpt.error) g += `<div class="muted bad">최근 오류: ${esc(chatgpt.error)} — chatgpt.com 탭을 열어 두면 갱신돼요</div>`;
+  if (chatgpt.error) g += `<div class="muted bad">최근 오류: ${esc(chatgpt.error)} — chatgpt.com 탭을 열거나 새로고침(F5)하면 갱신돼요</div>`;
   for (const [m, n] of Object.entries(byModel).sort((a, b) => b[1] - a[1])) {
     g += `<div class="row muted"><span>· ${esc(m)}</span><span>${n}회</span></div>`;
   }

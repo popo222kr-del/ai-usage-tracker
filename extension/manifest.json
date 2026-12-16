@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "AI 사용량 트래커 연동",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Claude 사용량과 ChatGPT 대화 기록(계정 전체)을 자동으로 읽어 AI 사용량 트래커에 보냅니다.",
   "permissions": [
     "storage",
     "alarms",
-    "webRequest"
+    "webRequest",
+    "scripting"
   ],
   "host_permissions": [
     "https://claude.ai/*",
