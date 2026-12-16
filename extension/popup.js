@@ -18,6 +18,8 @@ async function render() {
 
   let h = '<div class="row"><span class="svc-claude">Claude</span><span class="muted">' + ago(claude.fetchedAt) + ' 갱신</span></div>';
   if (claude.limits && claude.limits.length) {
+    const direct = claude.directAt && Date.now() - claude.directAt < 30 * 60e3;
+    h += `<div class="muted" style="margin-bottom:4px">${direct ? '✓ 탭 없이 갱신되고 있어요' : 'claude.ai 탭을 통해 갱신 중 (탭 없이 되는지 확인 중)'}</div>`;
     for (const l of claude.limits) {
       const expired = l.resetsAt && l.resetsAt < Date.now();
       const u = expired ? 0 : Math.round(l.utilization);

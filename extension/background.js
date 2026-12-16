@@ -47,7 +47,50 @@ chrome.alarms.onAlarm.addListener(async a => {
 });
 
 /* ---------- Claude ---------- */
+// 확장 프로그램이 보내는 claude.ai 요청의 출처(Origin/Referer)를 claude.ai 화면과 같게 맞춤
+// (탭이 아닌 확장 프로그램 자체 요청에만 적용: tabIds -1)
+async function ensureClaudeHeaderRule() {
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [1],
+      addRules: [{
+        id: 1,
+        priority: 1,
+        action: {
+          type: 'modifyHeaders',
+          requestHeaders: [
+            { header: 'origin', operation: 'set', value: 'https://claude.ai' },
+            { header: 'referer', operation: 'set', value: 'https://claude.ai/settings/usage' },
+          ],
+        },
+        condition: { urlFilter: '||claude.ai/api/', tabIds: [-1], resourceTypes: ['xmlhttprequest', 'other'] },
+      }],
+    });
+  } catch (e) { /* 규칙을 못 넣어도 나머지 경로로 시도 */ }
+}
+
+const SKIP_HEADERS = /^(cookie|host|origin|referer|user-agent|content-length|connection|sec-|accept-encoding)/i;
+async function refreshClaudeReplay() {
+  const { claudeReplay } = await get('claudeReplay');
+  if (!claudeReplay || !claudeReplay.org) return { tried: false };
+  const headers = {};
+  for (const [k, v] of Object.entries(claudeReplay.headers || {})) if (!SKIP_HEADERS.test(k)) headers[k] = v;
+  const r = await fetch(`https://claude.ai/api/organizations/${claudeReplay.org}/usage`, { credentials: 'include', headers });
+  if (!r.ok) return { tried: true, status: r.status };
+  const limits = AIUT.parseClaudeUsage(await r.json());
+  if (!limits.length) return { tried: true, status: '데이터 없음' };
+  await saveClaude(limits, claudeReplay.org, 'direct');
+  return { tried: true, ok: true };
+}
+
 async function refreshClaude() {
+  await ensureClaudeHeaderRule();
+  let replayNote = '';
+  try {
+    const rr = await refreshClaudeReplay();
+    if (rr.ok) return;
+    if (rr.tried) replayNote = ` · 기억한 방식 ${rr.status}`;
+  } catch (e) { replayNote = ' · 기억한 방식 네트워크 오류'; }
   try {
     const { claude = {} } = await get('claude');
     let ids = claude.orgId ? [claude.orgId] : [];
@@ -60,21 +103,26 @@ async function refreshClaude() {
       const r = await fetch(`https://claude.ai/api/organizations/${id}/usage`, { credentials: 'include' });
       if (!r.ok) continue;
       const limits = AIUT.parseClaudeUsage(await r.json());
-      if (limits.length) return saveClaude(limits, id);
+      if (limits.length) return saveClaude(limits, id, 'direct');
     }
     throw new Error('사용량 데이터를 찾지 못함');
   } catch (e) {
     await serial(async () => {
       const { claude = {} } = await get('claude');
       // 저장된 조직이 틀렸을 수 있으니 다음엔 다시 찾기
-      await set({ claude: { ...claude, orgId: null, error: String(e.message || e), errorAt: Date.now() } });
+      await set({ claude: { ...claude, orgId: null, error: String(e.message || e) + replayNote, errorAt: Date.now() } });
     });
   }
 }
 
-function saveClaude(limits, orgId) {
+function saveClaude(limits, orgId, via) {
   return serial(async () => {
-    await set({ claude: { limits, orgId, fetchedAt: Date.now(), error: null, tabError: null } });
+    const { claude = {} } = await get('claude');
+    const now = Date.now();
+    await set({ claude: {
+      limits, orgId: orgId || claude.orgId || null, fetchedAt: now, error: null, tabError: null, via: via || 'tab',
+      directAt: via === 'direct' ? now : (claude.directAt || null),
+    } });
     await markDirty();
   });
 }
@@ -193,8 +241,11 @@ function push() {
 /* ---------- 팝업·설정·콘텐츠 스크립트와 통신 ---------- */
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
-    if (msg.type === 'claude-usage' && Array.isArray(msg.limits)) {
-      await saveClaude(msg.limits, msg.orgId || null);
+    if (msg.type === 'claude-learned' && msg.org) {
+      await set({ claudeReplay: { org: msg.org, headers: msg.headers || {}, at: Date.now() } });
+      reply({ ok: true });
+    } else if (msg.type === 'claude-usage' && Array.isArray(msg.limits)) {
+      await saveClaude(msg.limits, msg.orgId || null, 'tab');
       schedulePush();
       reply({ ok: true });
     } else if (msg.type === 'claude-tab-error') {

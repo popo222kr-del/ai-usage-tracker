@@ -13,6 +13,8 @@
     if (e.data.kind === 'usage') {
       const limits = AIUT.parseClaudeUsage(e.data.json);
       if (limits.length) { pageOk = Date.now(); send({ type: 'claude-usage', limits, via: 'page' }); }
+    } else if (e.data.kind === 'learned' && e.data.org) {
+      send({ type: 'claude-learned', org: String(e.data.org), headers: e.data.headers || {} });
     } else if (e.data.kind === 'error' && Date.now() - pageOk > 10 * 60e3) {
       send({ type: 'claude-tab-error', error: String(e.data.error) });
     }

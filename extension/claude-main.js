@@ -7,7 +7,7 @@
   const USAGE_RE = /\/api\/organizations\/[^/?#]+\/usage(?:[?#]|$)/;
   const ORG_RE = /\/api\/organizations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
   const origFetch = window.fetch;
-  let org = null, headers = null, lastPost = 0;
+  let org = null, headers = null, lastPost = 0, lastLearnPost = 0;
 
   const post = msg => { try { window.postMessage({ __aiut: 'claude', ...msg }, location.origin); } catch (e) {} };
   const toObj = h => {
@@ -29,6 +29,8 @@
     const h = toObj((init && init.headers) || (input && typeof input !== 'string' && input.headers));
     if (Object.keys(h).length) headers = h;
     if (first) setTimeout(poll, 3000);
+    // 탭이 없어도 확장 프로그램이 같은 방식으로 요청할 수 있게 알려 줌 (10분에 한 번)
+    if (first || Date.now() - lastLearnPost > 10 * 60e3) { lastLearnPost = Date.now(); post({ kind: 'learned', org, headers: headers || {} }); }
   };
 
   async function poll() {
